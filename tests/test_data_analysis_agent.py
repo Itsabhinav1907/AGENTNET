@@ -2,7 +2,7 @@
 from backend.agents.data_analysis_agent import DataAnalysisAgent
 
 
-def main():
+def test_data_analysis_agent():
 
     agent = DataAnalysisAgent(
         agent_id="test-data-agent",
@@ -18,7 +18,7 @@ def main():
         ]
     )
 
-    print("DataAnalysisAgent created successfully!")
+    assert agent.name == "DataAnalysisAgent"
 
     result = agent.execute(
         task="Analyze the sample sales dataset and identify the best-performing product.",
@@ -26,9 +26,13 @@ def main():
         required_permission="analyze_data"
     )
 
-    print("\nAnalysis Result:")
-    print(result)
+    analysis = result["result"]
 
+    assert result["status"] == "completed"
+    assert analysis["data_source"] == "Sample sales dataset"
+    assert analysis["total_records"] == 5
+    assert "sales" in analysis["numerical_analysis"]
+    assert "quantity" in analysis["numerical_analysis"]
 
-if __name__ == "__main__":
-    main()
+    assert analysis["numerical_analysis"]["sales"]["total"] == 195000.0
+    assert analysis["numerical_analysis"]["sales"]["maximum"] == 60000.0

@@ -1,4 +1,6 @@
 
+import pytest
+
 from backend.agents.data_analysis_agent import DataAnalysisAgent
 
 
@@ -22,9 +24,7 @@ def execute_analysis(findings):
     )
 
 
-def main():
-
-    # Test 1: Invalid numerical value
+def test_invalid_numerical_value():
     findings = [
         {
             "metric": "EV Growth",
@@ -48,9 +48,8 @@ def main():
     assert result["valid_numeric_records"] == 1
     assert result["invalid_records"] == 1
 
-    print("Test 1 passed: Invalid numerical value detected")
 
-    # Test 2: Missing metric name
+def test_missing_metric_name():
     findings = [
         {
             "metric": "",
@@ -61,16 +60,14 @@ def main():
         }
     ]
 
-    try:
+    with pytest.raises(
+        ValueError,
+        match="No valid numerical research findings available"
+    ):
         execute_analysis(findings)
-        assert False, "Expected ValueError was not raised"
 
-    except ValueError as error:
-        assert "No valid numerical research findings available" in str(error)
 
-    print("Test 2 passed: Missing metric rejected correctly")
-
-    # Test 3: Different years must remain separate
+def test_different_years_remain_separate():
     findings = [
         {
             "metric": "EV Growth",
@@ -92,10 +89,9 @@ def main():
 
     assert len(result["metric_analysis"]) == 2
 
-    print("Test 3 passed: Different years analysed separately")
+    years = {
+        details["year"]
+        for details in result["metric_analysis"].values()
+    }
 
-    print("\nAll edge-case tests passed!")
-
-
-if __name__ == "__main__":
-    main()
+    assert years == {"2025", "2026"}

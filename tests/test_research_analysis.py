@@ -2,9 +2,8 @@
 from backend.agents.data_analysis_agent import DataAnalysisAgent
 
 
-def main():
+def test_research_findings_analysis():
 
-    # Step 1: Create DataAnalysisAgent
     agent = DataAnalysisAgent(
         agent_id="test-data-agent",
         name="DataAnalysisAgent",
@@ -12,7 +11,6 @@ def main():
         permissions=["analyze_data"]
     )
 
-    # Step 2: Simulate validated ResearchAgent findings
     research_findings = [
         {
             "metric": "Overall EV Market Growth",
@@ -44,41 +42,28 @@ def main():
         }
     ]
 
-    # Step 3: Pass findings to DataAnalysisAgent
     result = agent.execute(
         task="Analyze Indian EV market findings",
         required_capability="data_analysis",
         required_permission="analyze_data",
-        context={
-            "findings": research_findings
-        }
+        context={"findings": research_findings}
     )
-
-    # Step 4: Display analysis
-    print("\n========== RESEARCH ANALYSIS TEST ==========")
 
     analysis = result["result"]
 
-    print("Data Source:", analysis["data_source"])
-    print("Total Records:", analysis["total_records"])
-    print("Valid Numeric Records:", analysis["valid_numeric_records"])
-    print("Invalid Records:", analysis["invalid_records"])
+    assert result["status"] == "completed"
+    assert analysis["data_source"] == "ResearchAgent context"
+    assert analysis["total_records"] == 4
+    assert analysis["valid_numeric_records"] == 4
+    assert analysis["invalid_records"] == 0
+    assert analysis["duplicate_records"] == 0
+    assert analysis["unique_records"] == 4
+    assert analysis["conflicting_observations"] == 0
 
-    print("\nMetric-Wise Analysis:")
+    assert len(analysis["metric_analysis"]) == 4
+    assert len(analysis["sources"]) == 4
 
-    for metric, details in analysis["metric_analysis"].items():
-        print(f"\nMetric: {metric}")
-        print("Count:", details["count"])
-        print("Average:", details["average"])
-        print("Minimum:", details["minimum"])
-        print("Maximum:", details["maximum"])
-
-    print("\nSources:")
-    for source in analysis["sources"]:
-        print(source)
-
-    print("\n============================================")
-
-
-if __name__ == "__main__":
-    main()
+    for details in analysis["metric_analysis"].values():
+        assert details["count"] == 1
+        assert details["average"] == details["minimum"]
+        assert details["average"] == details["maximum"]
