@@ -8,45 +8,19 @@ class DataAnalysisAgent(BaseAgent):
 
     def run(self, task: str, context: dict):
 
-        # Step 1: Receive findings from another agent
+        # MODE 1: Collaborative analysis using ResearchAgent findings
         if "findings" in context:
 
             findings = context["findings"]
 
             if not findings:
-                raise ValueError(
-                    "No research findings received"
-                )
+                raise ValueError("No research findings received")
 
             df = pd.DataFrame(findings)
-
             data_source = "ResearchAgent context"
 
-        else:
-
-            # Standalone sample dataset
-            data = {
-                "product": [
-                    "Laptop", "Mobile", "Tablet",
-                    "Laptop", "Mobile"
-                ],
-                "sales": [
-                    50000, 30000, 20000,
-                    60000, 35000
-                ],
-                "quantity": [2, 3, 1, 2, 4]
-            }
-
-            df = pd.DataFrame(data)
-
-            data_source = "Sample sales dataset"
-
-        # Step 2: Validate required columns
-        if df.empty:
-            raise ValueError("Dataset is empty")
-
-        # Step 3: Handle research findings
-        if data_source == "ResearchAgent context":
+            if df.empty:
+                raise ValueError("Dataset is empty")
 
             required_columns = [
                 "metric",
@@ -66,60 +40,114 @@ class DataAnalysisAgent(BaseAgent):
                     f"Missing columns: {missing_columns}"
                 )
 
-            # Keep only numerical findings
+            # Validate metric and unit labels
+            df["metric"] = df["metric"].astype("string").str.strip()
+            df["unit"] = df["unit"].astype("string").str.strip()
+
+            invalid_labels = (
+                df["metric"].isna()
+                | df["metric"].eq("")
+                | df["unit"].isna()
+                | df["unit"].eq("")
+            )
+
+            # Convert values into numeric format
             df["value"] = pd.to_numeric(
                 df["value"],
                 errors="coerce"
             )
 
-            numeric_df = df.dropna(
-                subset=["value"]
-            ).copy()
+            # Identify invalid records
+            invalid_values = (
+                df["value"].isna()
+                | ~df["value"].map(
+                    lambda value: (
+                        pd.isna(value)
+                        or pd.Series([value]).map(
+                            lambda x: abs(x) != float("inf")
+                        ).iloc[0]
+                    )
+                )
+            )
 
-            # Group findings by unit
-            grouped_analysis = {}
+            invalid_mask = invalid_labels | invalid_values
 
-            for unit, group in numeric_df.groupby("unit"):
+            invalid_records = int(invalid_mask.sum())
 
-                grouped_analysis[unit] = {
+            numeric_df = df.loc[~invalid_mask].copy()
+
+            if numeric_df.empty:
+                raise ValueError(
+                    "No valid numerical research findings available"
+                )
+
+            # Normalize optional year values
+            numeric_df["year"] = numeric_df["year"].fillna(
+                "Unknown"
+            )
+
+            # Group by metric, unit and year
+            metric_analysis = {}
+
+            grouping_columns = ["metric", "unit", "year"]
+
+            for group_key, group in numeric_df.groupby(
+                grouping_columns,
+                dropna=False
+            ):
+
+                metric, unit, year = group_key
+
+                key = f"{metric} | {unit} | {year}"
+
+                metric_analysis[key] = {
+                    "metric": str(metric),
+                    "unit": str(unit),
+                    "year": str(year),
                     "count": int(len(group)),
-                    "maximum": float(group["value"].max()),
+                    "average": float(group["value"].mean()),
                     "minimum": float(group["value"].min()),
-                    "average": float(group["value"].mean())
+                    "maximum": float(group["value"].max())
                 }
 
-            # Identify highest and lowest individual findings
-            highest = numeric_df.loc[
-                numeric_df["value"].idxmax()
-            ]
-
-            lowest = numeric_df.loc[
-                numeric_df["value"].idxmin()
-            ]
+            # Collect unique source URLs
+            sources = (
+                numeric_df["source_url"]
+                .dropna()
+                .astype(str)
+                .unique()
+                .tolist()
+            )
 
             return {
                 "agent": self.name,
                 "task": task,
                 "data_source": data_source,
-                "total_records": len(df),
-                "valid_numeric_records": len(numeric_df),
-                "grouped_analysis": grouped_analysis,
-                "highest_finding": {
-                    "metric": highest["metric"],
-                    "value": float(highest["value"]),
-                    "unit": highest["unit"],
-                    "source_url": str(highest["source_url"])
-                },
-                "lowest_finding": {
-                    "metric": lowest["metric"],
-                    "value": float(lowest["value"]),
-                    "unit": lowest["unit"],
-                    "source_url": str(lowest["source_url"])
-                },
-                "sources": df["source_url"].dropna().unique().tolist()
+                "total_records": int(len(df)),
+                "valid_numeric_records": int(len(numeric_df)),
+                "invalid_records": invalid_records,
+                "metric_analysis": metric_analysis,
+                "sources": sources
             }
 
-        # Step 4: Standalone sales analysis
+        # MODE 2: Standalone sample sales analysis
+        data = {
+            "product": [
+                "Laptop", "Mobile", "Tablet",
+                "Laptop", "Mobile"
+            ],
+            "sales": [
+                50000, 30000, 20000,
+                60000, 35000
+            ],
+            "quantity": [2, 3, 1, 2, 4]
+        }
+
+        df = pd.DataFrame(data)
+
+        if df.empty:
+            raise ValueError("Dataset is empty")
+
         numerical_columns = df.select_dtypes(
             include="number"
         ).columns.tolist()
@@ -138,7 +166,7 @@ class DataAnalysisAgent(BaseAgent):
         return {
             "agent": self.name,
             "task": task,
-            "data_source": data_source,
-            "total_records": len(df),
+            "data_source": "Sample sales dataset",
+            "total_records": int(len(df)),
             "numerical_analysis": analysis
         }

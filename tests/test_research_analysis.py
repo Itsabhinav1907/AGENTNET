@@ -57,18 +57,25 @@ def main():
     # Step 4: Display analysis
     print("\n========== RESEARCH ANALYSIS TEST ==========")
 
-    print("Data Source:", result["result"]["data_source"])
+    analysis = result["result"]
 
-    print("Total Records:", result["result"]["total_records"])
+    print("Data Source:", analysis["data_source"])
+    print("Total Records:", analysis["total_records"])
+    print("Valid Numeric Records:", analysis["valid_numeric_records"])
+    print("Invalid Records:", analysis["invalid_records"])
 
-    print("\nGrouped Analysis:")
-    print(result["result"]["grouped_analysis"])
+    print("\nMetric-Wise Analysis:")
 
-    print("\nHighest Finding:")
-    print(result["result"]["highest_finding"])
+    for metric, details in analysis["metric_analysis"].items():
+        print(f"\nMetric: {metric}")
+        print("Count:", details["count"])
+        print("Average:", details["average"])
+        print("Minimum:", details["minimum"])
+        print("Maximum:", details["maximum"])
 
-    print("\nLowest Finding:")
-    print(result["result"]["lowest_finding"])
+    print("\nSources:")
+    for source in analysis["sources"]:
+        print(source)
 
     print("\n============================================")
 
