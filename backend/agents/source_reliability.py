@@ -15,9 +15,6 @@ class SourceReliabilityAnalyzer:
         try:
             parsed_url = urlsplit(source_url.strip())
 
-            if parsed_url.scheme not in ("http", "https"):
-                return None
-
             hostname = parsed_url.hostname
 
             if not hostname:
@@ -141,10 +138,7 @@ class SourceReliabilityAnalyzer:
 
         url_valid = self.is_valid_source_url(source_url)
 
-        publisher = (
-            self.extract_publisher(source_url)
-            if url_valid else None
-        )
+        publisher = self.extract_publisher(source_url)
 
         provenance_complete = (
             url_present
@@ -173,17 +167,15 @@ class SourceReliabilityAnalyzer:
 
         publisher_findings = {}
 
+        # Group findings by identifiable publisher
         for finding in findings:
             provenance = self.assess_provenance(finding)
             publisher = provenance["publisher"]
 
             if publisher is None:
-                continue
+                publisher = "unknown_publisher"
 
-            if publisher not in publisher_findings:
-                publisher_findings[publisher] = []
-
-            publisher_findings[publisher].append(finding)
+            publisher_findings.setdefault(publisher, []).append(finding)
 
         publisher_scores = {}
 
@@ -210,15 +202,74 @@ class SourceReliabilityAnalyzer:
                 sum(provenance_scores) / len(provenance_scores)
             )
 
+            # Group comparable findings by metric, unit and year
+            comparable_groups = {}
+
+            for finding in records:
+
+                metric = finding.get("metric")
+                unit = finding.get("unit")
+                year = finding.get("year")
+                value = finding.get("value")
+
+                if (
+                    not isinstance(metric, str)
+                    or not metric.strip()
+                    or not isinstance(unit, str)
+                    or not unit.strip()
+                    or year is None
+                    or pd.isna(year)
+                    or value is None
+                    or pd.isna(value)
+                ):
+                    continue
+
+                try:
+                    numeric_value = float(value)
+                except (TypeError, ValueError):
+                    continue
+
+                if not pd.notna(numeric_value) or abs(numeric_value) == float("inf"):
+                    continue
+
+                group_key = (
+                    metric.strip().lower(),
+                    unit.strip().lower(),
+                    year
+                )
+
+                comparable_groups.setdefault(group_key, []).append(numeric_value)
+
+            conflicting_groups = sum(
+                1
+                for values in comparable_groups.values()
+                if len(set(values)) > 1
+            )
+
+            total_comparable_groups = len(comparable_groups)
+
+            consistency_score = (
+                100.0 * (
+                    1 - conflicting_groups / total_comparable_groups
+                )
+                if total_comparable_groups > 0
+                else 100.0
+            )
+
+            # Weighted evidence quality score
             quality_score = (
-                0.7 * average_completeness
+                0.5 * average_completeness
                 + 0.3 * provenance_rate
+                + 0.2 * consistency_score
             )
 
             publisher_scores[publisher] = {
                 "quality_score": round(quality_score, 2),
                 "average_completeness": round(average_completeness, 2),
                 "provenance_rate": round(provenance_rate, 2),
+                "consistency_score": round(consistency_score, 2),
+                "conflicting_groups": conflicting_groups,
+                "comparable_groups": total_comparable_groups,
                 "finding_count": len(records)
             }
 

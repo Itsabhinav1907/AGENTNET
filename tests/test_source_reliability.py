@@ -114,7 +114,7 @@ def test_invalid_source_provenance():
 
     assert result["url_present"] is True
     assert result["url_valid"] is False
-    assert result["publisher"] is None
+    assert result["publisher"] == "example.com"
     assert result["provenance_status"] == "invalid"
 
 
@@ -173,7 +173,7 @@ def test_publisher_evidence_quality_score():
     result = analyzer.assess_publisher_evidence_quality(findings)
 
     assert "example.com" in result
-    assert result["example.com"]["quality_score"] == 100.0
+    assert result["example.com"]["quality_score"] == 80.0
     assert result["example.com"]["average_completeness"] == 100.0
     assert result["example.com"]["provenance_rate"] == 100.0
     assert result["example.com"]["finding_count"] == 2
@@ -204,10 +204,9 @@ def test_publisher_quality_with_incomplete_evidence():
 
     assert result["example.com"]["average_completeness"] == 90.0
     assert result["example.com"]["provenance_rate"] == 100.0
-    assert result["example.com"]["quality_score"] == 93.0
+    assert result["example.com"]["quality_score"] == 95.0
 
-
-def test_invalid_sources_excluded_from_publisher_scoring():
+def test_invalid_sources_included_in_publisher_scoring():
 
     analyzer = SourceReliabilityAnalyzer()
 
@@ -231,8 +230,9 @@ def test_invalid_sources_excluded_from_publisher_scoring():
     result = analyzer.assess_publisher_evidence_quality(findings)
 
     assert list(result.keys()) == ["example.com"]
-    assert result["example.com"]["finding_count"] == 1
-    assert result["example.com"]["quality_score"] == 100.0
+    assert result["example.com"]["finding_count"] == 2
+    assert result["example.com"]["provenance_rate"] == 50.0
+    assert result["example.com"]["quality_score"] == 65.0
 
 
 def test_publisher_quality_score_with_missing_year():
@@ -253,7 +253,7 @@ def test_publisher_quality_score_with_missing_year():
 
     assert result["reuters.com"]["average_completeness"] == 80.0
     assert result["reuters.com"]["provenance_rate"] == 100.0
-    assert result["reuters.com"]["quality_score"] == 86.0
+    assert result["reuters.com"]["quality_score"] == 90.0
 
 
 def test_rejects_url_without_hostname():
@@ -306,3 +306,97 @@ def test_rejects_hostname_ending_with_hyphen():
     assert analyzer.is_valid_source_url(
         "https://example-.com/report"
     ) is False
+
+def test_invalid_provenance_included_in_publisher_scoring():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    findings = [
+        {
+            "metric": "EV Market Growth",
+            "value": 43.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": "https://example.com/report1"
+        },
+        {
+            "metric": "EV Market Growth",
+            "value": 45.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": "ftp://example.com/report2"
+        }
+    ]
+
+    result = analyzer.assess_publisher_evidence_quality(findings)
+
+    assert result["example.com"]["finding_count"] == 2
+    assert result["example.com"]["provenance_rate"] == 50.0
+
+
+def test_publisher_consistency_detects_conflicting_values():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    findings = [
+        {
+            "metric": "EV Market Growth",
+            "value": 43.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": "https://example.com/report1"
+        },
+        {
+            "metric": "EV Market Growth",
+            "value": 45.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": "https://example.com/report2"
+        }
+    ]
+
+    result = analyzer.assess_publisher_evidence_quality(findings)
+
+    assert result["example.com"]["consistency_score"] == 0.0
+    assert result["example.com"]["conflicting_groups"] == 1
+
+
+def test_unknown_publisher_is_tracked_separately():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    findings = [
+        {
+            "metric": "EV Market Growth",
+            "value": 43.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": None
+        }
+    ]
+
+    result = analyzer.assess_publisher_evidence_quality(findings)
+
+    assert "unknown_publisher" in result
+    assert result["unknown_publisher"]["finding_count"] == 1
+    assert result["unknown_publisher"]["provenance_rate"] == 0.0
+
+
+def test_no_comparable_findings_get_neutral_consistency_score():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    findings = [
+        {
+            "metric": "EV Market Growth",
+            "value": 43.0,
+            "unit": "percent",
+            "year": None,
+            "source_url": "https://example.com/report"
+        }
+    ]
+
+    result = analyzer.assess_publisher_evidence_quality(findings)
+
+    assert result["example.com"]["consistency_score"] == 100.0
+    assert result["example.com"]["comparable_groups"] == 0
