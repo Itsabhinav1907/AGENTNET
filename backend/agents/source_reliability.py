@@ -1,4 +1,5 @@
 import pandas as pd
+import ipaddress
 from urllib.parse import urlsplit
 
 
@@ -39,17 +40,46 @@ class SourceReliabilityAnalyzer:
             if parsed_url.scheme not in ("http", "https"):
                 return False
 
-            if not parsed_url.hostname:
+            hostname = parsed_url.hostname
+
+            if not hostname:
                 return False
 
-            if any(character.isspace() for character in parsed_url.hostname):
+            # Reject whitespace in hostname
+            if any(character.isspace() for character in hostname):
                 return False
 
+            # Validate IP addresses separately
+            try:
+                ipaddress.ip_address(hostname)
+            except ValueError:
+                # Validate DNS hostname
+                hostname_ascii = hostname.rstrip(".").encode("idna").decode("ascii")
+
+                if not hostname_ascii or len(hostname_ascii) > 253:
+                    return False
+
+                labels = hostname_ascii.split(".")
+
+                for label in labels:
+                    if (
+                        not label
+                        or len(label) > 63
+                        or label.startswith("-")
+                        or label.endswith("-")
+                        or not all(
+                            character.isalnum() or character == "-"
+                            for character in label
+                        )
+                    ):
+                        return False
+
+            # Validate port
             _ = parsed_url.port
 
             return True
 
-        except ValueError:
+        except (ValueError, UnicodeError):
             return False
 
     def assess_evidence_completeness(self, finding: dict) -> dict:

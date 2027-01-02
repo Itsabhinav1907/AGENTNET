@@ -254,3 +254,55 @@ def test_publisher_quality_score_with_missing_year():
     assert result["reuters.com"]["average_completeness"] == 80.0
     assert result["reuters.com"]["provenance_rate"] == 100.0
     assert result["reuters.com"]["quality_score"] == 86.0
+
+
+def test_rejects_url_without_hostname():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    assert analyzer.is_valid_source_url("https:///report") is False
+
+
+def test_rejects_url_with_invalid_port():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    assert analyzer.is_valid_source_url(
+        "https://example.com:invalid/report"
+    ) is False
+
+
+def test_rejects_url_with_whitespace_in_hostname():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    assert analyzer.is_valid_source_url(
+        "https://exam ple.com/report"
+    ) is False
+
+
+def test_accepts_valid_https_url_with_port():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    assert analyzer.is_valid_source_url(
+        "https://example.com:8443/report"
+    ) is True
+
+
+def test_rejects_hostname_starting_with_hyphen():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    assert analyzer.is_valid_source_url(
+        "https://-example.com/report"
+    ) is False
+
+
+def test_rejects_hostname_ending_with_hyphen():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    assert analyzer.is_valid_source_url(
+        "https://example-.com/report"
+    ) is False
