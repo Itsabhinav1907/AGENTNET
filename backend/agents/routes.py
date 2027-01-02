@@ -85,7 +85,8 @@ def execute_agent(
         result = agent.execute(
             task=request.task,
             required_capability=request.required_capability,
-            required_permission=request.required_permission
+            required_permission=request.required_permission,
+            context=request.context
         )
 
         return result

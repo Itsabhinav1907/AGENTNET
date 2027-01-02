@@ -136,3 +136,60 @@ class SourceReliabilityAnalyzer:
             "provenance_complete": provenance_complete,
             "provenance_status": provenance_status
         }
+
+
+    def assess_publisher_evidence_quality(self, findings: list[dict]) -> dict:
+        """Calculate evidence quality scores for individual publishers."""
+
+        publisher_findings = {}
+
+        for finding in findings:
+            provenance = self.assess_provenance(finding)
+            publisher = provenance["publisher"]
+
+            if publisher is None:
+                continue
+
+            if publisher not in publisher_findings:
+                publisher_findings[publisher] = []
+
+            publisher_findings[publisher].append(finding)
+
+        publisher_scores = {}
+
+        for publisher, records in publisher_findings.items():
+
+            completeness_scores = []
+            provenance_scores = []
+
+            for finding in records:
+                completeness = self.assess_evidence_completeness(finding)
+                provenance = self.assess_provenance(finding)
+
+                completeness_scores.append(completeness["score"])
+
+                provenance_scores.append(
+                    100.0 if provenance["provenance_complete"] else 0.0
+                )
+
+            average_completeness = (
+                sum(completeness_scores) / len(completeness_scores)
+            )
+
+            provenance_rate = (
+                sum(provenance_scores) / len(provenance_scores)
+            )
+
+            quality_score = (
+                0.7 * average_completeness
+                + 0.3 * provenance_rate
+            )
+
+            publisher_scores[publisher] = {
+                "quality_score": round(quality_score, 2),
+                "average_completeness": round(average_completeness, 2),
+                "provenance_rate": round(provenance_rate, 2),
+                "finding_count": len(records)
+            }
+
+        return publisher_scores

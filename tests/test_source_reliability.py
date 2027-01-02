@@ -147,3 +147,110 @@ def test_nan_value_is_detected_as_missing():
     assert result["score"] == 80.0
     assert result["missing_fields"] == ["value"]
     assert result["complete"] is False
+
+
+def test_publisher_evidence_quality_score():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    findings = [
+        {
+            "metric": "EV Market Growth",
+            "value": 43.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": "https://www.example.com/report1"
+        },
+        {
+            "metric": "EV Market Growth",
+            "value": 45.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": "https://example.com/report2"
+        }
+    ]
+
+    result = analyzer.assess_publisher_evidence_quality(findings)
+
+    assert "example.com" in result
+    assert result["example.com"]["quality_score"] == 100.0
+    assert result["example.com"]["average_completeness"] == 100.0
+    assert result["example.com"]["provenance_rate"] == 100.0
+    assert result["example.com"]["finding_count"] == 2
+
+
+def test_publisher_quality_with_incomplete_evidence():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    findings = [
+        {
+            "metric": "EV Market Growth",
+            "value": 43.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": "https://example.com/report1"
+        },
+        {
+            "metric": "EV Market Growth",
+            "value": 45.0,
+            "unit": "percent",
+            "year": None,
+            "source_url": "https://example.com/report2"
+        }
+    ]
+
+    result = analyzer.assess_publisher_evidence_quality(findings)
+
+    assert result["example.com"]["average_completeness"] == 90.0
+    assert result["example.com"]["provenance_rate"] == 100.0
+    assert result["example.com"]["quality_score"] == 93.0
+
+
+def test_invalid_sources_excluded_from_publisher_scoring():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    findings = [
+        {
+            "metric": "EV Market Growth",
+            "value": 43.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": "https://example.com/report"
+        },
+        {
+            "metric": "EV Market Growth",
+            "value": 45.0,
+            "unit": "percent",
+            "year": 2026,
+            "source_url": "ftp://example.com/report"
+        }
+    ]
+
+    result = analyzer.assess_publisher_evidence_quality(findings)
+
+    assert list(result.keys()) == ["example.com"]
+    assert result["example.com"]["finding_count"] == 1
+    assert result["example.com"]["quality_score"] == 100.0
+
+
+def test_publisher_quality_score_with_missing_year():
+
+    analyzer = SourceReliabilityAnalyzer()
+
+    findings = [
+        {
+            "metric": "EV Market Growth",
+            "value": 47.0,
+            "unit": "percent",
+            "year": None,
+            "source_url": "https://www.reuters.com/technology"
+        }
+    ]
+
+    result = analyzer.assess_publisher_evidence_quality(findings)
+
+    assert result["reuters.com"]["average_completeness"] == 80.0
+    assert result["reuters.com"]["provenance_rate"] == 100.0
+    assert result["reuters.com"]["quality_score"] == 86.0

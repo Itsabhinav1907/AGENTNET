@@ -221,6 +221,8 @@ class DataAnalysisAgent(BaseAgent):
             invalid_records = int(invalid_mask.sum())
 
             numeric_df = df.loc[~invalid_mask].copy()
+            # Preserve original year values for evidence quality assessment
+            numeric_df["original_year"] = numeric_df["year"].copy()
             valid_numeric_records = len(numeric_df)
 
             if numeric_df.empty:
@@ -356,6 +358,34 @@ class DataAnalysisAgent(BaseAgent):
                 )
 
                 publisher_count = len(publishers)
+
+                # Calculate publisher-level evidence quality scores
+                # Restore original values for evidence quality assessment
+                publisher_records = group.to_dict(orient="records")
+
+                for finding in publisher_records:
+                    finding["year"] = finding.get("original_year")
+                    finding.pop("original_year", None)
+
+                # Calculate publisher-level evidence quality scores
+                publisher_quality_scores = (
+                    self.source_analyzer.assess_publisher_evidence_quality(
+                        publisher_records
+                    )
+                )
+
+                # Calculate average publisher evidence quality for this metric group
+                if publisher_quality_scores:
+                    metric_group_quality_score = round(
+                        sum(
+                            score["quality_score"]
+                            for score in publisher_quality_scores.values()
+                        ) / len(publisher_quality_scores),
+                        2
+                    )
+                else:
+                    metric_group_quality_score = 0.0
+
                 # Identify observations involved in source-level conflicts
                 source_value_counts = (
                     group.groupby("source_url", dropna=False)["value"]
@@ -394,6 +424,8 @@ class DataAnalysisAgent(BaseAgent):
                     "outlier_values": outlier_values,
                     "publisher_count": int(publisher_count),
                     "publishers": publishers,
+                    "publisher_quality_score": metric_group_quality_score,
+                    "publisher_quality_details": publisher_quality_scores,
                     "data_quality": {
                         **quality_result,
                         "observation_count": int(observation_count),
