@@ -1,10 +1,18 @@
-
 import pandas as pd
-
+from backend.agents.source_reliability import SourceReliabilityAnalyzer
 from backend.agents.base_agent import BaseAgent
-from urllib.parse import urlsplit
 
 class DataAnalysisAgent(BaseAgent):
+
+    def __init__(self, agent_id, name, capabilities, permissions):
+        super().__init__(
+            agent_id=agent_id,
+            name=name,
+            capabilities=capabilities,
+            permissions=permissions
+        )
+
+        self.source_analyzer = SourceReliabilityAnalyzer()
 
     def classify_quality(self, score: float) -> str:
         """Classify data quality based on its numerical score."""
@@ -17,28 +25,6 @@ class DataAnalysisAgent(BaseAgent):
             return "Moderate"
         else:
             return "Poor"
-
-    def extract_publisher(self, source_url: str) -> str | None:
-        """Extract a normalized publisher hostname from a source URL."""
-
-        if not isinstance(source_url, str) or not source_url.strip():
-            return None
-
-        try:
-            parsed_url = urlsplit(source_url.strip())
-
-            if parsed_url.scheme not in ("http", "https"):
-                return None
-
-            hostname = parsed_url.hostname
-
-            if not hostname:
-                return None
-
-            return hostname.lower().removeprefix("www.")
-
-        except ValueError:
-            return None
         
     def calculate_data_quality(
         self,
@@ -117,6 +103,71 @@ class DataAnalysisAgent(BaseAgent):
                 raise ValueError("No research findings received")
 
             df = pd.DataFrame(findings)
+            # Assess evidence completeness and provenance for every finding
+            evidence_assessments = []
+
+            for index, finding in enumerate(findings):
+
+                evidence_assessments.append({
+                    "finding_index": index,
+                    "metric": finding.get("metric"),
+
+                    "evidence_completeness":
+                        self.source_analyzer.assess_evidence_completeness(finding),
+
+                    "provenance":
+                        self.source_analyzer.assess_provenance(finding)
+                })
+
+            # Calculate aggregate evidence quality statistics
+            total_assessed = len(evidence_assessments)
+
+            complete_evidence_count = sum(
+                item["evidence_completeness"]["complete"]
+                for item in evidence_assessments
+            )
+
+            incomplete_evidence_count = (
+                total_assessed - complete_evidence_count
+            )
+
+            average_completeness_score = (
+                sum(
+                    item["evidence_completeness"]["score"]
+                    for item in evidence_assessments
+                ) / total_assessed
+                if total_assessed > 0 else 0.0
+            )
+
+            complete_provenance_count = sum(
+                item["provenance"]["provenance_complete"]
+                for item in evidence_assessments
+            )
+
+            incomplete_provenance_count = (
+                total_assessed - complete_provenance_count
+            )
+
+            evidence_quality_summary = {
+                "total_assessed": total_assessed,
+                "complete_evidence_count": complete_evidence_count,
+                "incomplete_evidence_count": incomplete_evidence_count,
+                "average_completeness_score": round(
+                    average_completeness_score, 2
+                ),
+                "complete_provenance_count": complete_provenance_count,
+                "incomplete_provenance_count": incomplete_provenance_count,
+
+                "missing_provenance_count": sum(
+                    item["provenance"]["provenance_status"] == "missing"
+                    for item in evidence_assessments
+                ),
+
+                "invalid_provenance_count": sum(
+                    item["provenance"]["provenance_status"] == "invalid"
+                    for item in evidence_assessments
+                )
+            }
             data_source = "ResearchAgent context"
 
             if df.empty:
@@ -170,6 +221,8 @@ class DataAnalysisAgent(BaseAgent):
             invalid_records = int(invalid_mask.sum())
 
             numeric_df = df.loc[~invalid_mask].copy()
+            # Preserve original year values for evidence quality assessment
+            numeric_df["original_year"] = numeric_df["year"].copy()
             valid_numeric_records = len(numeric_df)
 
             if numeric_df.empty:
@@ -178,8 +231,10 @@ class DataAnalysisAgent(BaseAgent):
                 )
 
             # Normalize optional year values
-            numeric_df["year"] = numeric_df["year"].fillna(
-                "Unknown"
+            numeric_df["year"] = (
+                numeric_df["year"]
+                .astype("object")
+                .fillna("Unknown")
             )
 
             # Normalize source URLs
@@ -189,6 +244,28 @@ class DataAnalysisAgent(BaseAgent):
                 .str.strip()
             )
 
+            # Validate source URLs
+            invalid_source_mask = ~numeric_df["source_url"].apply(
+                self.source_analyzer.is_valid_source_url
+            )
+
+            invalid_source_records = int(invalid_source_mask.sum())
+
+            # Keep only findings with valid source URLs
+            numeric_df = numeric_df.loc[
+                ~invalid_source_mask
+            ].copy()
+
+            # Safety check: ensure valid findings remain
+            if numeric_df.empty:
+                raise ValueError(
+                    "No valid research findings with valid source URLs available"
+                )
+
+            # Extract normalized publisher domains
+            numeric_df["publisher"] = numeric_df["source_url"].apply(
+                self.source_analyzer.extract_publisher
+            )
             # Identify exact duplicate findings
             duplicate_columns = [
                 "metric",
@@ -272,6 +349,43 @@ class DataAnalysisAgent(BaseAgent):
 
                 source_count = group["source_url"].dropna().nunique()
 
+                # Identify unique publishers
+                publishers = (
+                    group["publisher"]
+                    .dropna()
+                    .unique()
+                    .tolist()
+                )
+
+                publisher_count = len(publishers)
+
+                # Calculate publisher-level evidence quality scores
+                # Restore original values for evidence quality assessment
+                publisher_records = group.to_dict(orient="records")
+
+                for finding in publisher_records:
+                    finding["year"] = finding.get("original_year")
+                    finding.pop("original_year", None)
+
+                # Calculate publisher-level evidence quality scores
+                publisher_quality_scores = (
+                    self.source_analyzer.assess_publisher_evidence_quality(
+                        publisher_records
+                    )
+                )
+
+                # Calculate average publisher evidence quality for this metric group
+                if publisher_quality_scores:
+                    metric_group_quality_score = round(
+                        sum(
+                            score["quality_score"]
+                            for score in publisher_quality_scores.values()
+                        ) / len(publisher_quality_scores),
+                        2
+                    )
+                else:
+                    metric_group_quality_score = 0.0
+
                 # Identify observations involved in source-level conflicts
                 source_value_counts = (
                     group.groupby("source_url", dropna=False)["value"]
@@ -308,6 +422,10 @@ class DataAnalysisAgent(BaseAgent):
                     "upper_bound": float(upper_bound),
                     "outlier_count": int(outlier_mask.sum()),
                     "outlier_values": outlier_values,
+                    "publisher_count": int(publisher_count),
+                    "publishers": publishers,
+                    "publisher_quality_score": metric_group_quality_score,
+                    "publisher_quality_details": publisher_quality_scores,
                     "data_quality": {
                         **quality_result,
                         "observation_count": int(observation_count),
@@ -334,6 +452,14 @@ class DataAnalysisAgent(BaseAgent):
                 .tolist()
             )
 
+            # Collect unique publisher domains
+            all_publishers = (
+                numeric_df["publisher"]
+                .dropna()
+                .unique()
+                .tolist()
+            )
+
             return {
                 "agent": self.name,
                 "task": task,
@@ -341,11 +467,16 @@ class DataAnalysisAgent(BaseAgent):
                 "total_records": int(len(df)),
                 "valid_numeric_records": int(valid_numeric_records),
                 "invalid_records": invalid_records,
+                "invalid_source_records": invalid_source_records,
                 "duplicate_records": duplicate_records,
                 "unique_records": int(unique_records),
                 "conflicting_observations": conflicting_observations,
                 "metric_analysis": metric_analysis,
-                "sources": sources
+                "sources": sources,
+                "publisher_count": int(len(all_publishers)),
+                "publishers": all_publishers,
+                "evidence_quality_summary": evidence_quality_summary,
+                "evidence_assessments": evidence_assessments
             }
 
         # MODE 2: Standalone sample sales analysis
